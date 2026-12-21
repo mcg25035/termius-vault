@@ -3,9 +3,8 @@ const keytar = require('keytar');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const v8 = require('v8');
 const { readCurrentRecords } = require('@c0dingbear/chromium-idb-reader');
-const { buildHostList } = require('./termius-model');
+const { buildHostList, deserializeIdbValue } = require('./termius-model');
 
 function getDbPath() {
   if (process.platform === 'darwin') {
@@ -143,12 +142,8 @@ function readV8RelationEntities() {
   try { records = readCurrentRecords(dbPath); } catch { return []; }
   const out = [];
   for (const r of records) {
-    for (let start = 0; start < 8; start++) {
-      try {
-        const e = v8.deserialize(r.value.subarray(start));
-        if (e && typeof e === 'object') { out.push(e); break; }
-      } catch {}
-    }
+    const e = deserializeIdbValue(r.value);
+    if (e) out.push(e);
   }
   return out;
 }

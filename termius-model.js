@@ -53,6 +53,39 @@ const DB_SSHCONFIG = 3;
 const DB_IDENTITY = 11;
 const DB_SSHKEY = 10;
 
+// V8 wire-format version this Node's deserializer writes (and so reads at most).
+const NODE_V8_WIRE_VERSION = v8.serialize(0)[1];
+
+// Deserialize a plaintext IndexedDB value (a V8-serialized object) as Termius'
+// Chromium wrote it. The V8 payload ("0xFF <version>") follows a variable-length
+// prefix: Chromium's IDB value header plus Blink's envelope, which since Blink
+// serialization version 21 includes a 13-byte trailer-offset block ("0xFE" + 12
+// bytes), putting the payload ~18 bytes in. So look for it in the first 64 bytes.
+//
+// Termius' Electron can also be newer than the Node running this code: its V8
+// writes a wire format this Node refuses ("invalid or unsupported version"), even
+// though the plain objects stored here encode identically. If a normal parse
+// fails for that reason, retry with the version byte lowered to the one this
+// Node writes.
+function deserializeIdbValue(value) {
+  if (!value) return null;
+  const limit = Math.min(64, value.length - 1);
+  for (let start = 0; start < limit; start++) {
+    if (value[start] !== 0xff) continue;
+    const slice = value.subarray(start);
+    let e;
+    try { e = v8.deserialize(slice); } catch {
+      if (slice[1] > NODE_V8_WIRE_VERSION) {
+        const lowered = Buffer.from(slice);
+        lowered[1] = NODE_V8_WIRE_VERSION;
+        try { e = v8.deserialize(lowered); } catch {}
+      }
+    }
+    if (e && typeof e === 'object') return e;
+  }
+  return null;
+}
+
 // The relation entities (host <-> ssh_config/identity, session -> host/key) are
 // plaintext V8 values. Scanning raw file bytes for a marker only works while
 // they sit in the uncompressed .log; once Termius compacts the database they
@@ -65,12 +98,8 @@ function scanV8Entities(records, marker, predicate) {
   for (const r of records) {
     const value = r.value;
     if (!value || value.indexOf(needle) === -1) continue;
-    for (let start = 0; start < 8; start++) {
-      try {
-        const e = v8.deserialize(value.subarray(start));
-        if (e && typeof e === 'object') { if (predicate(e)) out.push(e); break; }
-      } catch {}
-    }
+    const e = deserializeIdbValue(value);
+    if (e && predicate(e)) out.push(e);
   }
   return out;
 }
@@ -221,4 +250,4 @@ function buildHostList({ dbPath, decryptFirstJson, sessionConns }) {
   return out;
 }
 
-module.exports = { buildHostList, decodeKey };
+module.exports = { buildHostList, decodeKey, deserializeIdbValue };

@@ -3,6 +3,9 @@
   "version": "0.1.2",
   "description": "Read the Termius local vault: decrypt the IndexedDB store and reconstruct the complete saved-host list (address, port, identity, key, connect-chain) from Termius' normalized model — including hosts never connected to.",
   "main": "termius-lib.js",
+  "scripts": {
+    "test": "node --test test/"
+  },
   "type": "commonjs",
   "files": [
     "termius-lib.js",
